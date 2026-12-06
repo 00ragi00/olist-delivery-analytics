@@ -1,5 +1,9 @@
-
 import pandas as pd
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+import seaborn as sns
+from matplotlib.ticker import PercentFormatter
+from pathlib import Path
 
 orders = pd.read_csv("data/raw/olist_orders_dataset.csv")
 customers = pd.read_csv("data/raw/olist_customers_dataset.csv", usecols=["customer_id", "customer_state"])
@@ -62,7 +66,18 @@ by_month = top3_orders.groupby(
 
 by_month["late_pct"] = by_month["late_orders"] / by_month["total_orders"] * 100
 
-print(by_month.round({"late_pct": 2}).to_string(index=False))
+# print(by_month.round({"late_pct": 2}).to_string(index=False))
+
+export_path = Path("data/processed/delivery_by_state_month.csv")
+export_path.parent.mkdir(parents=True, exist_ok=True)
+
+datalens_data = by_month.assign(
+    purchase_month=by_month["purchase_month"].dt.to_timestamp()
+)
+
+datalens_data[
+    ["customer_state", "purchase_month", "total_orders", "late_orders"]
+].to_csv(export_path, index=False, date_format="%Y-%m-%d")
 
 approved = "order_approved_at"
 carrier = "order_delivered_carrier_date"
@@ -147,3 +162,42 @@ gap_pp = (
 
 print(by_review.round(2).to_string())
 print(f"\nРазница долей оценок 1–2 (опоздавшие минус своевременные) {gap_pp:+.2f} п. п.")
+
+chart_data = by_month.assign(
+    month=by_month["purchase_month"].dt.to_timestamp()
+)
+chart_data = chart_data.loc[
+    chart_data["month"].between(
+        pd.Timestamp("2017-01-01"),
+        pd.Timestamp("2018-08-01"),
+    )
+]
+
+sns.set_theme(style="whitegrid")
+fig, ax = plt.subplots(figsize=(11, 5))
+
+sns.lineplot(
+    data=chart_data,
+    x="month",
+    y="late_pct",
+    hue="customer_state",
+    hue_order=["SP", "RJ", "MG"],
+    palette="colorblind",
+    marker="o",
+    ax=ax,
+)
+
+ax.set(
+    title="Доля опозданий по штатам · январь 2017 — август 2018",
+    xlabel="Месяц оформления заказа",
+    ylabel="Доля опозданий",
+)
+ax.set_ylim(bottom=0)
+ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%m.%Y"))
+ax.yaxis.set_major_formatter(PercentFormatter(xmax=100, decimals=0))
+ax.legend(title="Штат")
+
+fig.tight_layout()
+fig.savefig("monthly_late_deliveries.png", dpi=180)
+plt.show()
