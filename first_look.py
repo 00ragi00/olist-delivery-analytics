@@ -42,7 +42,28 @@ print("Всего заказов по штатам:", by_state["total_orders"].s
 print("Всего опозданий по штатам:", by_state["late_orders"].sum())
 
 top3 = by_state.sort_values("late_orders", ascending=False).head(3)
-print(top3.round({"late_pct": 2}).to_string(index=False))
-print(f"Результат: \n {result.value_counts()}")
+# print(top3.round({"late_pct": 2}).to_string(index=False))
+# print(f"Результат: \n {result.value_counts()}")
 # print(f"Опоздали {late_orders} из {eligible_orders} заказов ({late_pct:.2f}%)")
 # print("Исключено из-за дат:", len(delivered) - eligible_orders)
+
+top3_orders = result.loc[
+    result["customer_state"].isin(top3["customer_state"])
+].copy()
+
+top3_orders["purchase_month"] = pd.to_datetime(
+    top3_orders["order_purchase_timestamp"], errors="coerce"
+).dt.to_period("M")
+
+by_month = top3_orders.groupby(
+    ["customer_state", "purchase_month"],
+    as_index=False,
+    dropna=False,
+).agg(
+    total_orders=("is_late", "size"),
+    late_orders=("is_late", "sum"),
+)
+
+by_month["late_pct"] = by_month["late_orders"] / by_month["total_orders"] * 100
+
+print(by_month.round({"late_pct": 2}).to_string(index=False))
