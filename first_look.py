@@ -1,4 +1,4 @@
-# import duckdb
+
 import pandas as pd
 
 orders = pd.read_csv("data/raw/olist_orders_dataset.csv")
@@ -38,14 +38,10 @@ by_state = result.groupby("customer_state", as_index=False).agg(
 
 by_state["late_pct"] = by_state["late_orders"] / by_state["total_orders"] * 100
 
-print("Всего заказов по штатам:", by_state["total_orders"].sum())
-print("Всего опозданий по штатам:", by_state["late_orders"].sum())
-
 top3 = by_state.sort_values("late_orders", ascending=False).head(3)
-# print(top3.round({"late_pct": 2}).to_string(index=False))
-# print(f"Результат: \n {result.value_counts()}")
-# print(f"Опоздали {late_orders} из {eligible_orders} заказов ({late_pct:.2f}%)")
-# print("Исключено из-за дат:", len(delivered) - eligible_orders)
+print(top3.round({"late_pct": 2}).to_string(index=False))
+print(f"Опоздали {late_orders} из {eligible_orders} заказов ({late_pct:.2f}%)")
+print("Исключено из-за дат:", len(delivered) - eligible_orders)
 
 top3_orders = result.loc[
     result["customer_state"].isin(top3["customer_state"])
@@ -67,3 +63,43 @@ by_month = top3_orders.groupby(
 by_month["late_pct"] = by_month["late_orders"] / by_month["total_orders"] * 100
 
 print(by_month.round({"late_pct": 2}).to_string(index=False))
+
+approved = "order_approved_at"
+carrier = "order_delivered_carrier_date"
+
+stage_orders = top3_orders.copy()
+stage_orders[approved] = pd.to_datetime(stage_orders[approved], errors="coerce")
+stage_orders[carrier] = pd.to_datetime(stage_orders[carrier], errors="coerce")
+
+stage_orders = stage_orders.dropna(subset=[approved, carrier, actual])
+
+dates_in_order = (
+    (stage_orders[approved] <= stage_orders[carrier])
+    & (stage_orders[carrier] <= stage_orders[actual])
+)
+stage_orders = stage_orders.loc[dates_in_order].copy()
+
+stage_orders["days_to_carrier"] = (
+    stage_orders[carrier] - stage_orders[approved]
+) / pd.Timedelta(days=1)
+
+stage_orders["days_after_carrier"] = (
+    stage_orders[actual] - stage_orders[carrier]
+) / pd.Timedelta(days=1)
+
+by_stage = stage_orders.groupby(["customer_state", "is_late"], as_index=False).agg(
+    total_orders=("order_id", "size"),
+    median_days_to_carrier=("days_to_carrier", "median"),
+    median_days_after_carrier=("days_after_carrier", "median"),
+)
+
+print(by_stage.round(2).to_string(index=False))
+
+median_columns = ["median_days_to_carrier", "median_days_after_carrier"]
+on_time_stages = by_stage.loc[~by_stage["is_late"]].set_index("customer_state")
+late_stages = by_stage.loc[by_stage["is_late"]].set_index("customer_state")
+
+median_gap = late_stages[median_columns] - on_time_stages[median_columns]
+
+print("\nРазница медиан в днях (опоздавшие минус своевременные)")
+print(median_gap.round(2).to_string())
