@@ -103,3 +103,47 @@ median_gap = late_stages[median_columns] - on_time_stages[median_columns]
 
 print("\nРазница медиан в днях (опоздавшие минус своевременные)")
 print(median_gap.round(2).to_string())
+
+reviews = pd.read_csv(
+    "data/raw/olist_order_reviews_dataset.csv",
+    usecols=["order_id", "review_score", "review_answer_timestamp"],
+)
+
+reviews["review_answer_timestamp"] = pd.to_datetime(
+    reviews["review_answer_timestamp"], errors="coerce"
+)
+
+latest_reviews = (
+    reviews.sort_values(
+        "review_answer_timestamp", kind="stable", na_position="first"
+    )
+    .drop_duplicates(subset="order_id", keep="last")
+)
+
+orders_with_reviews = result.merge(
+    latest_reviews[["order_id", "review_score"]],
+    on="order_id",
+    how="left",
+    validate="one_to_one",
+)
+
+orders_with_reviews["is_low_score"] = orders_with_reviews["review_score"].isin([1, 2])
+
+by_review = orders_with_reviews.groupby("is_late").agg(
+    total_orders=("order_id", "size"),
+    rated_orders=("review_score", "count"),
+    low_score_orders=("is_low_score", "sum"),
+)
+
+by_review["rated_pct"] = by_review["rated_orders"] / by_review["total_orders"] * 100
+by_review["low_score_pct"] = (
+    by_review["low_score_orders"] / by_review["rated_orders"] * 100
+)
+
+gap_pp = (
+    by_review.loc[True, "low_score_pct"]
+    - by_review.loc[False, "low_score_pct"]
+)
+
+print(by_review.round(2).to_string())
+print(f"\nРазница долей оценок 1–2 (опоздавшие минус своевременные) {gap_pp:+.2f} п. п.")
